@@ -244,7 +244,27 @@ or move stateful objects to a separate, deliberately-deleted addon.
   ("exists and cannot be imported"). Delete both before switching install paths.
 - Do not mix the two install paths on one cluster.
 
+## kagent skills from the local registry: written, not run
+
+A kagent skill is a folder with a `SKILL.md`, delivered as an OCI image the Agent pins
+by digest. The image is pulled on the node, so it has to come from a registry the nodes
+can reach.
+
+- `create-kind-cluster1.12.sh` now configures the `localhost:5001` mirror on the nodes
+  when it creates the registry. Before, only `deploy-counter-demo.sh` did that.
+- `./publish-skills.py <skill folder>...` builds each folder into a one-layer image
+  without docker, pushes it to that registry and prints the `skills:` block for the
+  Agent. The same folder always gives the same digest; for `oam-authoring` it is the
+  digest the EKS scratch cluster pulled from ECR.
+
+On EKS the same skills needed a different fix: atelet had no registry credentials and
+could not pull from private ECR until it was given the node's kubelet credential
+provider (addon `agent-substrate` 0.2.1, parameters `imageCredentialProviderBinDir` and
+`imageCredentialProviderConfig`). Kind has no such provider and no private registry, so
+the module is unchanged.
+
 ## Not yet verified
+- Skills on this cluster: the mirror step and `publish-skills.py` have not run against kind.
 
 - Running the Agent (an `ate` Actor invocation) and real model calls.
 - Upgrade and uninstall behavior of the chart-based install.

@@ -6,7 +6,8 @@
 #   1. ./create-kind-cluster.sh        (recreates the cluster, proxy ARP, kubeconfigs)
 #   2. helm install vela-core 1.12.0-alpha.1 with featureGates.enableModuleComponent=true
 #   3. a local OCI registry (container "substrate-modules-registry": host port 5001 for publishing,
-#      its kind-network IP for vela-core)
+#      its kind-network IP for vela-core), mirrored on the nodes as localhost:5001 so
+#      actor and skill images pushed there can be pulled (./publish-skills.sh)
 #   4. vela module publish, then the type: module Application for agent-substrate, then kagent
 #
 # Usage: ./create-kind-cluster1.12.sh [--zscaler] [--skip-modules]
@@ -110,6 +111,17 @@ docker network connect kind "$REG_NAME" 2>/dev/null || true
 REG_IP="$(docker inspect -f '{{.NetworkSettings.Networks.kind.IPAddress}}' "$REG_NAME")"
 [ -n "$REG_IP" ] || { echo "✗ registry $REG_NAME has no IP on the kind network" >&2; exit 1; }
 sleep 2
+
+# 3b. Registry mirror on the nodes. Actor and skill images are pulled on the node,
+# so localhost:${REG_PORT} has to resolve there as well as on the host. With this in
+# place an image pushed to localhost:${REG_PORT} (./publish-skills.sh does that for
+# kagent skills) can be pinned by an ActorTemplate or an Agent as it is.
+echo "Configuring the localhost:${REG_PORT} registry mirror on the nodes..."
+for node in $(kind get nodes --name "$CLUSTER"); do
+    docker exec "$node" mkdir -p "/etc/containerd/certs.d/localhost:${REG_PORT}"
+    printf '[host."http://%s:5000"]\n' "$REG_NAME" |
+        docker exec -i "$node" cp /dev/stdin "/etc/containerd/certs.d/localhost:${REG_PORT}/hosts.toml"
+done
 
 # 4. Publish, register the registry under the address vela-core uses, then apply the
 # type: module Application that `vela module deploy` builds (name module-<m>-deploy)
